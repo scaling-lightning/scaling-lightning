@@ -38,3 +38,11 @@ releases:
       - clientImage:
           repository: lnd-client # locally built image
           pullPolicy: IfNotPresent
+  - name: bark1
+    namespace: sl
+    chart: ../charts/bark
+    values:
+      - gRPCEntryPoint: endpoint5
+      - clientImage:
+          repository: bark-client # locally built image
+          pullPolicy: IfNotPresent

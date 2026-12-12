@@ -38,6 +38,7 @@ func Test_E2E(t *testing.T) {
 	// check that the network is running
 	waitNodeRunning(t, network, "cln1")
 	waitNodeRunning(t, network, "cln2")
+	waitNodeRunning(t, network, "bark1")
 	waitNodeRunning(t, network, "bitcoind")
 
 	cln1, err := network.GetLightningNode("cln1")
@@ -48,6 +49,11 @@ func Test_E2E(t *testing.T) {
 	cln2, err := network.GetLightningNode("cln2")
 	if err != nil {
 		t.Fatalf("Problem getting cln2 node: %v", err)
+	}
+
+	bark1, err := network.GetLightningNode("bark1")
+	if err != nil {
+		t.Fatalf("Problem getting bark1 node: %v", err)
 	}
 
 	bitcoind, err := network.GetBitcoinNode("bitcoind")
@@ -76,18 +82,30 @@ func Test_E2E(t *testing.T) {
 
 	log.Info().Msgf("got cln2 pubkey: %s", cln2Pubkey.AsHexString())
 
+	bark1Pubkey, err := network.GetPubKey(bark1.GetName())
+	if err != nil {
+		t.Fatalf("Problem getting bark1 pubkey: %v", err)
+	}
+
+	log.Info().Msgf("got bark1 pubkey: %s", bark1Pubkey.AsHexString())
+
 	// TODO add LND nodes also
 
 	const initialStateYAML = `
 - SendOnChain:
     - { from: bitcoind, to: cln1, amountSats: 1_000_000 }
+    - { from: bitcoind, to: bark1, amountSats: 1_000_000 }
 - ConnectPeer:
     - { from: cln1, to: cln2 }
+    - { from: bark1, to: cln1 }
 - OpenChannels:
     - { from: cln1, to: cln2, localAmountSats: 200_000 }
     - { from: cln1, to: cln2, localAmountSats: 300_000 }
+    - { from: bark1, to: cln1, localAmountSats: 300_000 }
 - SendOverChannel:
     - { from: cln1, to: cln2, amountMSat: 2_000_000 }
+    - { from: bark1, to: cln1, amountMSat: 2_000_000 }
+    - { from: cln1, to: bark1, amountMSat: 1_000_000 }
 `
 	initialState, err := initialstate.NewInitialStateFromBytes([]byte(initialStateYAML), &network)
 	if err != nil {
@@ -120,6 +138,21 @@ func Test_E2E(t *testing.T) {
 	}
 
 	log.Info().Msgf("cln2 client cert size : %v", len(connectionFiles.CLN.ClientCert))
+
+	barkFiles, err := bark1.GetConnectionFiles(network.Network.String(), "")
+	if err != nil {
+		t.Fatalf("Problem getting bark1 connection files: %v", err)
+	}
+	if len(barkFiles.Bark.TLSCert) == 0 || len(barkFiles.Bark.Macaroon) == 0 {
+		t.Fatalf("bark1 connection files are empty")
+	}
+
+	barkBalance, err := network.ChannelBalance(bark1.GetName())
+	if err != nil {
+		t.Fatalf("Problem getting bark1 channel balance: %v", err)
+	}
+
+	log.Info().Msgf("bark1 channel balance: %d", barkBalance.AsSats())
 }
 
 func waitNodeRunning(t *testing.T, network sl.SLNetwork, nodeName string) {
