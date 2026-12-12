@@ -298,6 +298,13 @@ func DiscoverRunningNetwork(
 				Namespace: namespace,
 			}
 			slnetwork.LightningNodes = append(slnetwork.LightningNodes, &lightningNode)
+		case strings.Contains(release.Chart, "bark"):
+			lightningNode := lightningnode.LightningNode{
+				Name:      release.Name,
+				Impl:      lightningnode.Bark,
+				Namespace: namespace,
+			}
+			slnetwork.LightningNodes = append(slnetwork.LightningNodes, &lightningNode)
 		}
 	}
 
@@ -589,6 +596,16 @@ func parseHelmfileForNodes(
 				&lightningnode.LightningNode{
 					Name:      release.Name,
 					Impl:      lightningnode.CLN,
+					Namespace: release.Namespace,
+				},
+			)
+		}
+		if strings.Contains(release.Chart, "bark") {
+			lightningNodes = append(
+				lightningNodes,
+				&lightningnode.LightningNode{
+					Name:      release.Name,
+					Impl:      lightningnode.Bark,
 					Namespace: release.Namespace,
 				},
 			)

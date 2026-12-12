@@ -23,6 +23,8 @@ const (
 	CLN
 	LDK
 	Eclair
+	// Bark is captaind, the Ark server of bark. Its Lightning node runs on LDK and serves ldk-server's gRPC API.
+	Bark
 )
 
 type ConnectionDetails struct {
@@ -32,12 +34,19 @@ type ConnectionDetails struct {
 }
 
 type ConnectionFiles struct {
-	LND *LNDConnectionFiles
-	CLN *CLNConnectionFiles
+	LND  *LNDConnectionFiles
+	CLN  *CLNConnectionFiles
+	Bark *BarkConnectionFiles
 }
 
 type LNDConnectionFiles struct {
 	TLSCert  []byte
+	Macaroon []byte
+}
+
+type BarkConnectionFiles struct {
+	TLSCert []byte
+	// Macaroon is hex encoded. Every request carries a copy bound to it, see ldk-server's macaroons.
 	Macaroon []byte
 }
 
@@ -198,6 +207,19 @@ func (n *LightningNode) GetConnectionFiles(network string, kubeConfig string) (*
 			ClientKey:  clientKey,
 			CACert:     caCert,
 		}}, nil
+	case Bark:
+		tlsCert, err := os.ReadFile(path.Join(dir, "tls.crt"))
+		if err != nil {
+			return nil, errors.Wrap(err, "Reading tls.crt")
+		}
+		macaroon, err := os.ReadFile(path.Join(dir, "admin.macaroon"))
+		if err != nil {
+			return nil, errors.Wrap(err, "Reading admin.macaroon")
+		}
+		return &ConnectionFiles{Bark: &BarkConnectionFiles{
+			TLSCert:  tlsCert,
+			Macaroon: macaroon,
+		}}, nil
 	default:
 		return nil, errors.Newf("Unknown node implementation: %v", n.Impl)
 	}
@@ -251,6 +273,19 @@ func (n *LightningNode) WriteAuthFilesToDirectory(network string, kubeConfig str
 		)
 		if err != nil {
 			return errors.Wrap(err, "KubeCP CLN's ca.pem")
+		}
+	case Bark:
+		// captaind writes the Lightning gRPC's client files to <data_dir>/lightning.
+		for _, file := range []string{"tls.crt", "admin.macaroon"} {
+			err := kube.KubeCP(
+				kubeConfig,
+				fmt.Sprintf("%v-0:data/captaind/lightning/%v", n.Name, file),
+				path.Join(dir, file),
+				n.Namespace,
+			)
+			if err != nil {
+				return errors.Wrapf(err, "KubeCP captaind's %v", file)
+			}
 		}
 	}
 	return nil

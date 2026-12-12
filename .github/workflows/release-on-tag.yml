@@ -35,6 +35,13 @@ jobs:
     with:
       image_name: scalingln/cln-client
       dockerfile: ./clients/cln/Dockerfile
+  bark-sidecar-image:
+    needs: [test]
+    uses: ./.github/workflows/build-and-push-sidecar.yml
+    secrets: inherit
+    with:
+      image_name: scalingln/bark-client
+      dockerfile: ./clients/bark/Dockerfile
   lnd-sidecar-image:
     needs: [test]
     uses: ./.github/workflows/build-and-push-sidecar.yml
@@ -54,7 +61,7 @@ jobs:
         with:
           ref: 'main'
       - name: Package charts
-        run: helm package charts/bitcoind charts/cln charts/lnd --version ${{ needs.get-tag.outputs.tag }} --destination pages/static/charts
+        run: helm package charts/bitcoind charts/cln charts/lnd charts/bark --version ${{ needs.get-tag.outputs.tag }} --destination pages/static/charts
       - name: Index charts
         run: helm repo index pages/static/charts --url https://scalinglightning.com/charts
       - name: Commit published charts to github pages directory

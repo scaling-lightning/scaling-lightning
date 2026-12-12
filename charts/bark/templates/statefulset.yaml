@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "bark.fullname" . }}
+  labels:
+    {{- include "bark.labels" . | nindent 4 }}
+spec:
+  replicas: {{ default 1 .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "bark.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "bark.selectorLabels" . | nindent 8 }}
+      annotations:
+        # kubectl cp takes the connection files from captaind's container.
+        kubectl.kubernetes.io/default-container: {{ .Chart.Name }}
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      securityContext:
+        runAsUser: 0
+      volumes:
+        - name: data
+          {{- if .Values.volume.size }}
+          persistentVolumeClaim:
+            claimName: {{ include "bark.fullname" . }}-pvc
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: config
+          configMap:
+            name: {{ include "bark.fullname" . }}-config
+      containers:
+        - name: {{ .Chart.Name }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: CAPTAIND_CONFIG
+              value: /config/captaind.toml
+          volumeMounts:
+            # captaind's data_dir is /data/captaind.
+            - name: data
+              mountPath: /data
+            # The image runs PostgreSQL in the container.
+            - name: data
+              mountPath: /var/lib/postgresql/data
+              subPath: postgres
+            - name: config
+              mountPath: /config
+              readOnly: true
+          ports:
+            - name: peer
+              containerPort: {{ .Values.port }}
+            - name: grpc
+              containerPort: {{ .Values.gRPCPort }}
+            - name: ark
+              containerPort: {{ .Values.arkPort }}
+        - name: {{ .Chart.Name }}-client
+          image: {{ .Values.clientImage.repository }}:{{ .Values.clientImage.tag | default "latest" }}
+          imagePullPolicy: {{ .Values.clientImage.pullPolicy }}
+          volumeMounts:
+            - name: data
+              mountPath: /captaind
+              readOnly: true
+          ports:
+            - name: client
+              containerPort: {{ .Values.clientPort }}
+          args:
+            - -tlsfilepath=/captaind/captaind/lightning/tls.crt
+            - -macaroonfilepath=/captaind/captaind/lightning/admin.macaroon
+            - -grpcport={{ .Values.gRPCPort }}
+            - -grpcaddress={{ include "bark.fullname" . }}
+            - -apiport={{ .Values.clientPort }}

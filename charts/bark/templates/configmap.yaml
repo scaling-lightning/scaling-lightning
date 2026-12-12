@@ -1,0 +1,127 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "bark.fullname" . }}-config
+  labels:
+    {{- include "bark.labels" . | nindent 4 }}
+data:
+  captaind.toml: |
+    data_dir = "/data/captaind"
+    network = "{{ .Values.network }}"
+
+    # Required values without a default, taken from server/captaind.default.toml
+    vtxo_lifetime = 4320
+    min_board_amount = "20000 sat"
+    vtxo_exit_delta = 144
+    max_vtxo_exit_depth = 100
+    max_arkoor_fanout = 4
+    required_board_confirmations = 3
+    board_cosign_session_timeout = "10m"
+    max_board_cosign_sessions = 10000
+    min_trusted_confs = 2
+    rpc_rich_errors = true
+    sync_manager_block_poll_interval = "100ms"
+    nursery_confirm_target_blocks = 24
+    otel_deployment_name = "{{ include "bark.fullname" . }}"
+    max_read_mailbox_items = 100
+
+    round_interval = "10s"
+    round_submit_time = "2s"
+    round_sign_time = "2s"
+    nb_round_nonces = 8
+    round_forfeit_nonces_timeout = "30s"
+
+    offboard_session_timeout = "30s"
+    offboard_check_interval = "1s"
+    offboard_acceptable_fee_rate_duration = "15m"
+    ln_payment_timeout = "60s"
+    htlc_settlement_poll_interval = "60s"
+    htlc_expiry_delta = 40
+    htlc_send_expiry_delta = 1008
+    max_user_invoice_cltv_delta = 250
+    invoice_expiry = "48h"
+    receive_htlc_forward_timeout = "3min"
+    ln_receive_anti_dos_required = false
+    ln_max_fee_ppm = 900000
+
+    [fees.board]
+    min_fee_sat = 330
+    base_fee_sat = 100
+    ppm = 1000
+
+    [fees.offboard]
+    base_fee_sat = 200
+    fixed_additional_vb = 221
+    ppm_expiry_table = [
+        { expiry_blocks_threshold = 0, ppm = 0 },
+        { expiry_blocks_threshold = 97, ppm = 1000 },
+        { expiry_blocks_threshold = 199, ppm = 4000 },
+        { expiry_blocks_threshold = 2161, ppm = 8000 },
+    ]
+
+    [fees.refresh]
+    base_fee_sat = 150
+    ppm_expiry_table = [
+        { expiry_blocks_threshold = 0, ppm = 0 },
+        { expiry_blocks_threshold = 97, ppm = 1000 },
+        { expiry_blocks_threshold = 199, ppm = 4000 },
+        { expiry_blocks_threshold = 2161, ppm = 8000 },
+    ]
+
+    [fees.lightning_receive]
+    base_fee_sat = 100
+    ppm = 2000
+
+    [fees.lightning_send]
+    min_fee_sat = 10
+    base_fee_sat = 75
+    ppm_expiry_table = [
+        { expiry_blocks_threshold = 0, ppm = 0 },
+        { expiry_blocks_threshold = 97, ppm = 1000 },
+        { expiry_blocks_threshold = 199, ppm = 4000 },
+        { expiry_blocks_threshold = 2161, ppm = 8000 },
+    ]
+
+    [vtxopool]
+    vtxo_target_issue_threshold = 80
+    vtxo_lifetime = 432
+    vtxo_pre_expiry = 144
+    max_vtxo_exit_depth = 50
+
+    [fee_estimator]
+    update_interval = "1m"
+    history_duration = "60m"
+    fallback_fee_rate_fast = "25sat/vb"
+    fallback_fee_rate_regular = "10sat/vb"
+    fallback_fee_rate_slow = "4sat/vb"
+
+    [bitcoind]
+    url = "http://{{ .Values.bitcoind.rpcHost }}:{{ .Values.bitcoind.rpcPort }}"
+    rpc_user = "{{ .Values.bitcoind.rpcUser }}"
+    rpc_pass = "{{ .Values.bitcoind.rpcPass }}"
+
+    # The image runs PostgreSQL in the container.
+    [postgres]
+    host = "localhost"
+    port = 5432
+    name = "bark-server-db"
+    user = "postgres"
+    password = "postgres"
+    max_connections = 10
+
+    [rpc]
+    public_address = "0.0.0.0:{{ .Values.arkPort }}"
+    # Loopback only, for `captaind rpc` commands run inside the container
+    admin_address = "127.0.0.1:3536"
+    # ldk-server's API over TLS with macaroons. The certificate and admin macaroon are written to
+    # <data_dir>/lightning/, and the certificate covers the service name.
+    lightning_address = "0.0.0.0:{{ .Values.gRPCPort }}"
+    lightning_tls_hosts = ["{{ include "bark.fullname" . }}"]
+
+    [ldk]
+    listen_addr = "0.0.0.0:{{ .Values.port }}"
+    alias = "{{ include "bark.fullname" . }}"
+    inbound_channels = "{{ .Values.inboundChannels }}"
+    {{- with .Values.additionalConfig }}
+    {{- . | nindent 4 }}
+    {{- end }}

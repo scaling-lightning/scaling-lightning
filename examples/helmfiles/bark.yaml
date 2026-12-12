@@ -1,0 +1,35 @@
+# a network with captaind, the Ark server of bark, whose Lightning node runs on LDK, next to an lnd and a cln node.
+# uses the local charts and locally built sidecar images. captaind's image must have the Lightning gRPC.
+releases:
+  - name: bitcoind
+    namespace: sl
+    chart: ../../charts/bitcoind
+    values:
+      - clientImage:
+          repository: bitcoind-client # locally built image
+          pullPolicy: IfNotPresent
+      - autoGen: true
+  - name: bark1
+    namespace: sl
+    chart: ../../charts/bark
+    values:
+      - clientImage:
+          repository: bark-client # locally built image
+          pullPolicy: IfNotPresent
+      - gRPCEntryPoint: endpoint1
+  - name: cln1
+    namespace: sl
+    chart: ../../charts/cln
+    values:
+      - clientImage:
+          repository: cln-client # locally built image
+          pullPolicy: IfNotPresent
+      - gRPCEntryPoint: endpoint2
+  - name: lnd1
+    namespace: sl
+    chart: ../../charts/lnd
+    values:
+      - clientImage:
+          repository: lnd-client # locally built image
+          pullPolicy: IfNotPresent
+      - gRPCEntryPoint: endpoint3

@@ -163,6 +163,7 @@ Example go test command with extra timeout:
 
     # same for cln and bitcoind
     kubectl -n sl logs -f -c cln-client cln1-0
+    kubectl -n sl logs -f -c bark-client bark1-0
     kubectl -n sl logs -f -c bitcoind-client bitcoind-0
 
     # get shell into lnd1
@@ -225,6 +226,7 @@ This is an outline of the project's milestones. We will further detail these mil
 - [ ] Create a helm chart and sidecar client for each Lightning Network implementation
   - [x] LND
   - [x] CLN
+  - [x] Bark (captaind, the Ark server of bark, with its LDK Lightning node)
   - [ ] LDK
   - [ ] Eclair
 - [ ] Create a helm chart and sidecar client for communication with Bitcoin Nodes

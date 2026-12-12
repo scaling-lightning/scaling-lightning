@@ -23,6 +23,7 @@ jobs:
       - name: Build sidecar images
         run: |
           docker build -t cln-client:latest -f clients/cln/Dockerfile .
+          docker build -t bark-client:latest -f clients/bark/Dockerfile .
           docker build -t lnd-client:latest -f clients/lnd/Dockerfile .
           docker build -t bitcoind-client:latest -f clients/bitcoind/Dockerfile .
       - name: Start Minikube
@@ -40,6 +41,7 @@ jobs:
       - name: Load images into Minikube
         run: |
           minikube image load cln-client:latest
+          minikube image load bark-client:latest
           minikube image load lnd-client:latest
           minikube image load bitcoind-client:latest
       - name: Start minikube's loadbalancer tunnel

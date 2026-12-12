@@ -1,0 +1,1619 @@
+syntax = "proto3";
+package api;
+
+import 'types.proto';
+import 'events.proto';
+
+// Retrieve the latest node info like `node_id`, `current_best_block` etc.
+// See more:
+// - https://docs.rs/ldk-node/latest/ldk_node/struct.Node.html#method.node_id
+// - https://docs.rs/ldk-node/latest/ldk_node/struct.Node.html#method.status
+message GetNodeInfoRequest {
+}
+
+// The response for the `GetNodeInfo` RPC. On failure, a gRPC error status is returned.
+message GetNodeInfoResponse {
+
+  // The hex-encoded `node-id` or public key for our own lightning node.
+  string node_id = 1;
+
+  // The best block to which our Lightning wallet is currently synced.
+  //
+  // Should be always set, will never be `None`.
+  types.BestBlock current_best_block = 3;
+
+  // The timestamp, in seconds since start of the UNIX epoch, when we last successfully synced our Lightning wallet to
+  // the chain tip.
+  //
+  // Will be `None` if the wallet hasn't been synced yet.
+  optional uint64 latest_lightning_wallet_sync_timestamp = 4;
+
+  // The timestamp, in seconds since start of the UNIX epoch, when we last successfully synced our on-chain
+  // wallet to the chain tip.
+  //
+  // Will be `None` if the wallet hasn’t been synced since the node was initialized.
+  optional uint64 latest_onchain_wallet_sync_timestamp = 5;
+
+  // The timestamp, in seconds since start of the UNIX epoch, when we last successfully update our fee rate cache.
+  //
+  // Will be `None` if the cache hasn’t been updated since the node was initialized.
+  optional uint64 latest_fee_rate_cache_update_timestamp = 6;
+
+  // The timestamp, in seconds since start of the UNIX epoch, when the last rapid gossip sync (RGS) snapshot we
+  // successfully applied was generated.
+  //
+  // Will be `None` if RGS isn’t configured or the snapshot hasn’t been updated since the node was initialized.
+  optional uint64 latest_rgs_snapshot_timestamp = 7;
+
+  // The timestamp, in seconds since start of the UNIX epoch, when we last broadcasted a node announcement.
+  //
+  // Will be `None` if we have no public channels or we haven’t broadcasted since the node was initialized.
+  optional uint64  latest_node_announcement_broadcast_timestamp = 8;
+
+  // The addresses the node is currently listening on for incoming connections.
+  //
+  // Will be empty if the node is not listening on any addresses.
+  repeated string listening_addresses = 9;
+
+  // The addresses the node announces to the network.
+  //
+  // Will be empty if no announcement addresses are configured.
+  repeated string announcement_addresses = 10;
+
+  // The node alias, if configured.
+  //
+  // Will be `None` if no alias is configured.
+  optional string node_alias = 11;
+
+  // The node URIs that can be used to connect to this node, in the format `node_id@address`.
+  //
+  // These are constructed from the announcement addresses and the node's public key.
+  // Will be empty if no announcement addresses are configured.
+  // captaind: without announcement addresses, uses the listening address unless
+  // it is a wildcard such as 0.0.0.0.
+  repeated string node_uris = 12;
+
+  // The Bitcoin network the node is running on (e.g., "bitcoin", "testnet", "signet", "regtest").
+  types.Network network = 13;
+
+  // Features advertised by this node, keyed by the signaled BOLT feature bit.
+  map<uint32, types.Feature> features = 14;
+
+  // The timestamp, in seconds since start of the UNIX epoch, when we last successfully merged
+  // external pathfinding scores.
+  //
+  // Will be `None` if background pathfinding score syncing isn't configured, or no scores have
+  // been merged since the node was initialized.
+  optional uint64 latest_pathfinding_scores_sync_timestamp = 15;
+
+  // The ldk-server build that is serving this request, in the same form as `ldk-server --version`:
+  // `<cargo version> (<git commit>)`.
+  string version = 16;
+}
+
+// Retrieve a new on-chain funding address.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/payment/struct.OnchainPayment.html#method.new_address
+message OnchainReceiveRequest {
+}
+
+// The response for the `OnchainReceive` RPC. On failure, a gRPC error status is returned.
+message OnchainReceiveResponse {
+
+  // A Bitcoin on-chain address.
+  string address = 1;
+}
+
+// Send an on-chain payment to the given address.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/payment/struct.OnchainPayment.html#method.send_to_address
+message OnchainSendRequest {
+
+  // The address to send coins to.
+  string address = 1;
+
+  // Required. The amount to send.
+  oneof amount {
+    // Send the given amount of satoshis while retaining any required Anchor channel reserves.
+    uint64 amount_sats = 2;
+
+    // Send all available on-chain funds, minus fees and any required Anchor channel reserves.
+    AllFunds all_funds = 3;
+  }
+
+  // If `fee_rate_sat_per_vb` is set it will be used on the resulting transaction. Otherwise we'll retrieve
+  // a reasonable estimate from BitcoinD.
+  optional uint64 fee_rate_sat_per_vb = 4;
+}
+
+// The response for the `OnchainSend` RPC. On failure, a gRPC error status is returned.
+message OnchainSendResponse {
+
+  // The transaction ID of the broadcasted transaction.
+  string txid = 1;
+}
+
+// Replace an unconfirmed outbound on-chain payment with a higher-fee transaction.
+// Channel funding payments (including splices) are not eligible.
+message OnchainBumpFeeRequest {
+  // captaind: the txid OnchainSend returned, in either byte order, as captaind
+  // keeps no on-chain payment records.
+  string payment_id = 1;
+
+  // Absolute fee rate in satoshis per virtual byte, not a fee increment.
+  // Must be positive and high enough to replace the current transaction.
+  // If omitted, LDK Node selects a rate from its estimate and the RBF minimum.
+  optional uint64 fee_rate_sat_per_vb = 2;
+}
+
+// The response for OnchainBumpFee. On failure, a gRPC error status is returned.
+message OnchainBumpFeeResponse {
+  // The replacement transaction ID. The recipient amount is preserved.
+  string txid = 1;
+}
+
+// Return a BOLT11 payable invoice that can be used to request and receive a payment
+// for the given amount, if specified.
+// The inbound payment will be automatically claimed upon arrival.
+// See more:
+// - https://docs.rs/ldk-node/latest/ldk_node/payment/struct.Bolt11Payment.html#method.receive
+// - https://docs.rs/ldk-node/latest/ldk_node/payment/struct.Bolt11Payment.html#method.receive_variable_amount
+message Bolt11ReceiveRequest {
+
+  // The amount in millisatoshi to send. If unset, a "zero-amount" or variable-amount invoice is returned.
+  optional uint64 amount_msat = 1;
+
+  // An optional description to attach along with the invoice.
+  // Will be set in the description field of the encoded payment request.
+  types.Bolt11InvoiceDescription description = 2;
+
+  // Invoice expiry time in seconds.
+  uint32 expiry_secs = 3;
+}
+
+// The response for the `Bolt11Receive` RPC. On failure, a gRPC error status is returned.
+message Bolt11ReceiveResponse {
+
+  // An invoice for a payment within the Lightning Network.
+  // With the details of the invoice, the sender has all the data necessary to send a payment
+  // to the recipient.
+  string invoice = 1;
+
+  // The hex-encoded 32-byte payment hash.
+  string payment_hash = 2;
+
+  // The hex-encoded 32-byte payment secret.
+  string payment_secret = 3;
+}
+
+// Return a BOLT11 payable invoice for a given payment hash.
+// The inbound payment will NOT be automatically claimed upon arrival.
+// Instead, the payment will need to be manually claimed by calling `Bolt11ClaimForId`
+// or manually failed by calling `Bolt11FailForId`.
+// See more:
+// - https://docs.rs/ldk-node/latest/ldk_node/payment/struct.Bolt11Payment.html#method.receive_for_hash
+// - https://docs.rs/ldk-node/latest/ldk_node/payment/struct.Bolt11Payment.html#method.receive_variable_amount_for_hash
+message Bolt11ReceiveForHashRequest {
+
+  // The amount in millisatoshi to receive. If unset, a "zero-amount" or variable-amount invoice is returned.
+  optional uint64 amount_msat = 1;
+
+  // An optional description to attach along with the invoice.
+  // Will be set in the description field of the encoded payment request.
+  types.Bolt11InvoiceDescription description = 2;
+
+  // Invoice expiry time in seconds.
+  uint32 expiry_secs = 3;
+
+  // The hex-encoded 32-byte payment hash to use for the invoice.
+  // Use a new payment hash for each invoice. Reuse is unsafe and can cause loss of funds.
+  string payment_hash = 4;
+}
+
+// The response for the `Bolt11ReceiveForHash` RPC. On failure, a gRPC error status is returned.
+message Bolt11ReceiveForHashResponse {
+
+  // An invoice for a payment within the Lightning Network.
+  // With the details of the invoice, the sender has all the data necessary to send a payment
+  // to the recipient.
+  string invoice = 1;
+}
+
+// Manually claim a payment for a given payment ID with the corresponding preimage.
+// This should be used to claim payments created via `Bolt11ReceiveForHash`, `Bolt11ReceiveViaJitChannelForHash` or `Bolt11ReceiveVariableAmountViaJitChannelForHash`.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/payment/struct.Bolt11Payment.html#method.claim_for_id
+message Bolt11ClaimForIdRequest {
+
+  // The hex-encoded 32-byte payment ID from `PaymentClaimable`.
+  string payment_id = 1;
+
+  // The claimable amount in millisatoshis from the PaymentClaimable event.
+  // LDK Node rejects a value below its stored payment amount, less any skimmed fee.
+  // A larger value passes this check. This is not an exact amount check or a request
+  // to claim that many millisatoshis. Validate the event's amount before claiming.
+  // If not provided, skips this amount check.
+  optional uint64 claimable_amount_msat = 2;
+
+  // The hex-encoded 32-byte payment preimage.
+  string preimage = 3;
+}
+
+// The response for the `Bolt11ClaimForId` RPC. On failure, a gRPC error status is returned.
+message Bolt11ClaimForIdResponse {}
+
+// Manually fail a payment for a given payment ID.
+// This should be used to reject payments created via `Bolt11ReceiveForHash`, `Bolt11ReceiveViaJitChannelForHash` or `Bolt11ReceiveVariableAmountViaJitChannelForHash`.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/payment/struct.Bolt11Payment.html#method.fail_for_id
+message Bolt11FailForIdRequest {
+
+  // The hex-encoded 32-byte payment ID from `PaymentClaimable`.
+  string payment_id = 1;
+}
+
+// The response for the `Bolt11FailForId` RPC. On failure, a gRPC error status is returned.
+message Bolt11FailForIdResponse {}
+
+// Return a BOLT11 payable invoice that can be used to request and receive a payment via an
+// LSPS2 just-in-time channel.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/payment/struct.Bolt11Payment.html#method.receive_via_jit_channel
+message Bolt11ReceiveViaJitChannelRequest {
+
+  // The amount in millisatoshi to request.
+  uint64 amount_msat = 1;
+
+  // An optional description to attach along with the invoice.
+  // Will be set in the description field of the encoded payment request.
+  types.Bolt11InvoiceDescription description = 2;
+
+  // Invoice expiry time in seconds.
+  uint32 expiry_secs = 3;
+
+  // Optional upper bound for the total fee an LSP may deduct when opening the JIT channel.
+  optional uint64 max_total_lsp_fee_limit_msat = 4;
+}
+
+// The response for the `Bolt11ReceiveViaJitChannel` RPC. On failure, a gRPC error status is returned.
+message Bolt11ReceiveViaJitChannelResponse {
+
+  // An invoice for a payment within the Lightning Network.
+  string invoice = 1;
+}
+
+// Return a variable-amount BOLT11 invoice that can be used to receive a payment via an LSPS2
+// just-in-time channel.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/payment/struct.Bolt11Payment.html#method.receive_variable_amount_via_jit_channel
+message Bolt11ReceiveVariableAmountViaJitChannelRequest {
+
+  // An optional description to attach along with the invoice.
+  // Will be set in the description field of the encoded payment request.
+  types.Bolt11InvoiceDescription description = 1;
+
+  // Invoice expiry time in seconds.
+  uint32 expiry_secs = 2;
+
+  // Optional upper bound for the proportional fee, in parts-per-million millisatoshis, that an
+  // LSP may deduct when opening the JIT channel.
+  optional uint64 max_proportional_lsp_fee_limit_ppm_msat = 3;
+}
+
+// The response for the `Bolt11ReceiveVariableAmountViaJitChannel` RPC. On failure, a gRPC error status is returned.
+message Bolt11ReceiveVariableAmountViaJitChannelResponse {
+
+  // An invoice for a payment within the Lightning Network.
+  string invoice = 1;
+}
+
+// Return a BOLT11 payable invoice for a given payment hash, received via an
+// LSPS2 just-in-time channel.
+// The inbound payment will NOT be automatically claimed upon arrival.
+// Instead, the payment will need to be manually claimed by calling `Bolt11ClaimForId`
+// or manually failed by calling `Bolt11FailForId`.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/payment/struct.Bolt11Payment.html#method.receive_via_jit_channel_for_hash
+message Bolt11ReceiveViaJitChannelForHashRequest {
+  // The amount in millisatoshi to request.
+  uint64 amount_msat = 1;
+
+  // An optional description to attach along with the invoice.
+  // Will be set in the description field of the encoded payment request.
+  types.Bolt11InvoiceDescription description = 2;
+
+  // Invoice expiry time in seconds.
+  uint32 expiry_secs = 3;
+
+  // Optional upper bound for the total fee an LSP may deduct when opening the JIT channel.
+  optional uint64 max_total_lsp_fee_limit_msat = 4;
+
+  // The hex-encoded 32-byte payment hash to use for the invoice.
+  // Use a new payment hash for each invoice. Reuse is unsafe and can cause loss of funds.
+  string payment_hash = 5;
+}
+
+// The response for the `Bolt11ReceiveViaJitChannelForHash` RPC. On failure, a gRPC error status is returned.
+message Bolt11ReceiveViaJitChannelForHashResponse {
+  // An invoice for a payment within the Lightning Network.
+  string invoice = 1;
+}
+
+// Return a variable-amount BOLT11 invoice for a given payment hash, received via an
+// LSPS2 just-in-time channel.
+// The inbound payment will NOT be automatically claimed upon arrival.
+// Instead, the payment will need to be manually claimed by calling `Bolt11ClaimForId`
+// or manually failed by calling `Bolt11FailForId`.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/payment/struct.Bolt11Payment.html#method.receive_variable_amount_via_jit_channel_for_hash
+message Bolt11ReceiveVariableAmountViaJitChannelForHashRequest {
+  // An optional description to attach along with the invoice.
+  // Will be set in the description field of the encoded payment request.
+  types.Bolt11InvoiceDescription description = 1;
+
+  // Invoice expiry time in seconds.
+  uint32 expiry_secs = 2;
+
+  // Optional upper bound for the proportional fee, in parts-per-million millisatoshis, that an
+  // LSP may deduct when opening the JIT channel.
+  optional uint64 max_proportional_lsp_fee_limit_ppm_msat = 3;
+
+  // The hex-encoded 32-byte payment hash to use for the invoice.
+  // Use a new payment hash for each invoice. Reuse is unsafe and can cause loss of funds.
+  string payment_hash = 4;
+}
+
+// The response for the `Bolt11ReceiveVariableAmountViaJitChannelForHash` RPC. On failure, a gRPC error status is returned.
+message Bolt11ReceiveVariableAmountViaJitChannelForHashResponse {
+  // An invoice for a payment within the Lightning Network.
+  string invoice = 1;
+}
+
+// Send a payment for a BOLT11 invoice.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/payment/struct.Bolt11Payment.html#method.send
+message Bolt11SendRequest {
+
+  // An invoice for a payment within the Lightning Network.
+  string invoice = 1;
+
+  // Set this field when paying a so-called "zero-amount" invoice, i.e., an invoice that leaves the
+  // amount paid to be determined by the user.
+  // This operation will fail if the amount specified is less than the value required by the given invoice.
+  optional uint64 amount_msat = 2;
+
+  // Configuration options for payment routing and pathfinding.
+  optional types.RouteParametersConfig route_parameters = 3;
+
+}
+
+// The response for the `Bolt11Send` RPC. On failure, a gRPC error status is returned.
+message Bolt11SendResponse {
+
+  // An identifier used to uniquely identify a payment in hex-encoded form.
+  string payment_id = 1;
+}
+
+// Send temporary preflight HTLC probes along routes for a BOLT11 invoice. Probes train the scorer
+// and may temporarily lock channel liquidity.
+message Bolt11SendProbesRequest {
+  // A BOLT11 invoice to probe routes for.
+  string invoice = 1;
+
+  // Optional amount in millisatoshis to probe with. Set this for a variable-amount invoice.
+  optional uint64 amount_msat = 2;
+
+  // Configuration options for payment routing and pathfinding.
+  optional types.RouteParametersConfig route_parameters = 3;
+}
+
+// The response for Bolt11SendProbes. Probe outcomes are reflected in the scorer.
+message Bolt11SendProbesResponse {}
+
+// Send part of the amount for a fixed-amount BOLT11 invoice.
+// Other nodes must send partial payments for the same invoice until the combined amount equals the invoice amount.
+// Without those payments, the receiver holds the incomplete MPP payment and eventually fails it.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/payment/struct.Bolt11Payment.html#method.send_using_amount_underpaying
+message Bolt11SendUnderpayingRequest {
+
+  // A fixed-amount BOLT11 invoice for a payment within the Lightning Network.
+  string invoice = 1;
+
+  // Amount in millisatoshis from this payer. Must be less than the amount required by the invoice.
+  uint64 amount_msat = 2;
+
+  // Configuration options for payment routing and pathfinding.
+  optional types.RouteParametersConfig route_parameters = 3;
+
+}
+
+// The response for the `Bolt11SendUnderpaying` RPC. On failure, a gRPC error status is returned.
+message Bolt11SendUnderpayingResponse {
+
+  // An identifier used to uniquely identify a payment in hex-encoded form.
+  string payment_id = 1;
+}
+
+// Returns a BOLT12 offer for the given amount, if specified.
+//
+// The offer is reusable: it can be paid any number of times until it expires.
+//
+// See more:
+// - https://docs.rs/ldk-node/latest/ldk_node/payment/struct.Bolt12Payment.html#method.receive
+// - https://docs.rs/ldk-node/latest/ldk_node/payment/struct.Bolt12Payment.html#method.receive_variable_amount
+message Bolt12ReceiveRequest {
+
+  // An optional description to attach along with the offer.
+  // Will be set in the description field of the encoded offer.
+  string description = 1;
+
+  // The amount in millisatoshi to request per item. If unset, a "zero-amount" or variable-amount
+  // offer is returned.
+  optional uint64 amount_msat = 2;
+
+  // Offer expiry time in seconds. If unset, the offer never expires.
+  optional uint32 expiry_secs = 3;
+
+  // If set, the maximum number of items a payer may request in a single payment. This does not
+  // limit how many times the offer can be paid. Can only be set for fixed-amount offers.
+  optional uint64 quantity = 4;
+}
+
+// The response for the `Bolt12Receive` RPC. On failure, a gRPC error status is returned.
+message Bolt12ReceiveResponse {
+
+  // An offer for a payment within the Lightning Network.
+  // With the details of the offer, the sender has all the data necessary to send a payment
+  // to the recipient.
+  string offer = 1;
+
+  // The hex-encoded offer id.
+  string offer_id = 2;
+}
+
+// Send a payment for a BOLT12 offer.
+// See more:
+// - https://docs.rs/ldk-node/latest/ldk_node/payment/struct.Bolt12Payment.html#method.send
+// - https://docs.rs/ldk-node/latest/ldk_node/payment/struct.Bolt12Payment.html#method.send_using_amount
+message Bolt12SendRequest {
+
+  // An offer for a payment within the Lightning Network.
+  string offer = 1;
+
+  // Set this field when paying a so-called "zero-amount" offer, i.e., an offer that leaves the
+  // amount paid to be determined by the user.
+  // This operation will fail if the amount specified is less than the value required by the given offer.
+  optional uint64 amount_msat = 2;
+
+  // If set, it represents the number of items requested.
+  // captaind only accepts one.
+  optional uint64 quantity = 3;
+
+  // If set, it will be seen by the recipient and reflected back in the invoice.
+  optional string payer_note = 4;
+
+  // Configuration options for payment routing and pathfinding.
+  optional types.RouteParametersConfig route_parameters = 5;
+}
+
+// The response for the `Bolt12Send` RPC. On failure, a gRPC error status is returned.
+message Bolt12SendResponse {
+
+  // An identifier used to uniquely identify a payment in hex-encoded form.
+  string payment_id = 1;
+}
+
+// Returns a BOLT12 refund for the given amount. The refund recipient can use it to request
+// payment from this node.
+// See more:
+// - https://docs.rs/ldk-node/latest/ldk_node/payment/struct.Bolt12Payment.html#method.initiate_refund
+message Bolt12SendRefundRequest {
+
+  // The amount in millisatoshis to refund.
+  uint64 amount_msat = 1;
+
+  // Refund expiry time in seconds. A value of zero is rejected.
+  uint32 expiry_secs = 2;
+
+  // If set, it represents the number of items being refunded.
+  optional uint64 quantity = 3;
+
+  // If set, it will be seen by the recipient and reflected back in the invoice.
+  optional string payer_note = 4;
+
+  // Configuration options for payment routing and pathfinding.
+  optional types.RouteParametersConfig route_parameters = 5;
+}
+
+// The response for the `Bolt12SendRefund` RPC. On failure, a gRPC error status is returned.
+message Bolt12SendRefundResponse {
+
+  // A BOLT12 refund that the recipient can use to request the refund payment.
+  string refund = 1;
+}
+
+// Requests payment for a BOLT12 refund from another node.
+// See more:
+// - https://docs.rs/ldk-node/latest/ldk_node/payment/struct.Bolt12Payment.html#method.request_refund_payment
+message Bolt12ReceiveRefundRequest {
+
+  // A BOLT12 refund from the node that will send the payment.
+  string refund = 1;
+}
+
+// The response for the `Bolt12ReceiveRefund` RPC. On failure, a gRPC error status is returned.
+message Bolt12ReceiveRefundResponse {
+
+  // The payment hash for the incoming refund payment in hex-encoded form.
+  string payment_hash = 1;
+}
+
+// Create a BOLT 12 payer proof for a payment this node made.
+// Inputs come from `PaymentSuccessful`: `payment_id`, `payment_preimage`, and `bolt12_invoice`.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/payment/struct.Bolt12Payment.html#method.create_payer_proof
+message Bolt12CreatePayerProofRequest {
+  // The local identifier used to track the payment, in hex-encoded form.
+  string payment_id = 1;
+
+  // The hex-encoded 32-byte payment preimage from `PaymentSuccessful`.
+  string payment_preimage = 2;
+
+  // The hex-encoded BOLT 12 invoice from `PaymentSuccessful.bolt12_invoice`.
+  // Static invoices used for async payments cannot be proven.
+  string invoice = 3;
+
+  // Controls which optional invoice fields the proof discloses.
+  optional types.PayerProofOptions options = 4;
+}
+
+// The response for the `Bolt12CreatePayerProof` RPC. On failure, a gRPC error status is returned.
+message Bolt12CreatePayerProofResponse {
+  // The bech32-encoded payer proof.
+  string payer_proof = 1;
+}
+
+// Send a spontaneous payment, also known as "keysend", to a node.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/payment/struct.SpontaneousPayment.html#method.send
+message SpontaneousSendRequest {
+  // The amount in millisatoshis to send.
+  uint64 amount_msat = 1;
+
+  // The hex-encoded public key of the node to send the payment to.
+  string node_id = 2;
+
+  // Configuration options for payment routing and pathfinding.
+  optional types.RouteParametersConfig route_parameters = 3;
+
+  // Custom TLV records to attach to the outgoing payment.
+  repeated types.CustomTlvRecord custom_tlvs = 4;
+
+  // An optional hex-encoded 32-byte payment preimage. If provided, it will be used instead of
+  // generating a random one. The payment hash will be the SHA256 of this value.
+  optional string preimage = 5;
+}
+
+// The response for the `SpontaneousSend` RPC. On failure, a gRPC error status is returned.
+message SpontaneousSendResponse {
+  // An identifier used to uniquely identify a payment in hex-encoded form.
+  string payment_id = 1;
+}
+
+// Send temporary preflight HTLC probes along routes to the given node for a spontaneous payment.
+// Probes train the scorer and may temporarily lock channel liquidity.
+message SpontaneousSendProbesRequest {
+  // The amount in millisatoshis to probe with.
+  uint64 amount_msat = 1;
+
+  // The hex-encoded public key of the destination node.
+  string node_id = 2;
+}
+
+// The response for SpontaneousSendProbes. Probe outcomes are reflected in the scorer.
+message SpontaneousSendProbesResponse {}
+
+// Selects all available on-chain funds.
+message AllFunds {}
+
+// Creates a new outbound channel to the given remote node.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/struct.Node.html#method.connect_open_channel
+message OpenChannelRequest {
+
+  // The hex-encoded public key of the node to open a channel with.
+  string node_pubkey = 1;
+
+  // An address which can be used to connect to a remote peer.
+  // It can be of type IPv4:port, IPv6:port, OnionV3:port or hostname:port
+  // captaind: can't dial OnionV3 addresses.
+  string address = 2;
+
+  // Required. The funds to commit to the channel.
+  oneof amount {
+    // Commit the given amount of satoshis while retaining any required Anchor channel reserves.
+    uint64 channel_amount_sats = 3;
+
+    // Commit all available on-chain funds, minus fees and any required Anchor channel reserves.
+    AllFunds all_funds = 8;
+  }
+
+  // The amount of millisatoshis to push to the remote side as part of the initial commitment state.
+  optional uint64 push_to_counterparty_msat = 4;
+
+  // The channel configuration to be used for opening this channel. If unset, default ChannelConfig is used.
+  optional types.ChannelConfig channel_config = 5;
+
+  // Whether the channel should be public. Other nodes route payments through
+  // public channels, which moves their liquidity. Routed payments are not
+  // recorded. See the captaind deployment guide.
+  bool announce_channel = 6;
+
+  // Allow the counterparty to spend all its channel balance. This cannot be set together with `announce_channel`.
+  bool disable_counterparty_reserve = 7;
+}
+
+// The response for the `OpenChannel` RPC. On failure, a gRPC error status is returned.
+message OpenChannelResponse {
+
+  // The local channel id of the created channel that user can use to refer to channel.
+  string user_channel_id = 1;
+}
+
+// Increases the channel balance by the given amount.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/struct.Node.html#method.splice_in
+message SpliceInRequest {
+
+  // The local `user_channel_id` of the channel.
+  string user_channel_id = 1;
+
+  // The hex-encoded public key of the channel's counterparty node.
+  string counterparty_node_id = 2;
+
+  // Required. The funds to splice into the channel.
+  oneof amount {
+    // Splice in the given amount of satoshis while retaining any required Anchor channel reserves.
+    uint64 splice_amount_sats = 3;
+
+    // Splice in all available confirmed on-chain funds, minus fees and any required Anchor channel reserves.
+    AllFunds all_funds = 4;
+  }
+}
+
+// The response for the `SpliceIn` RPC. On failure, a gRPC error status is returned.
+message SpliceInResponse {}
+
+// Decreases the channel balance by the given amount.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/struct.Node.html#method.splice_out
+message SpliceOutRequest {
+
+  // The local `user_channel_id` of this channel.
+  string user_channel_id = 1;
+
+  // The hex-encoded public key of the channel's counterparty node.
+  string counterparty_node_id = 2;
+
+  // A Bitcoin on-chain address to send the spliced-out funds.
+  //
+  // If not set, an address from the node's on-chain wallet will be used.
+  optional string address = 3;
+
+  // The amount of sats to splice out of the channel.
+  uint64 splice_amount_sats = 4;
+}
+
+// The response for the `SpliceOut` RPC. On failure, a gRPC error status is returned.
+message SpliceOutResponse {
+
+  // The Bitcoin on-chain address where the funds will be sent.
+  string address = 1;
+}
+
+// Replace a pending splice transaction with a higher-fee transaction.
+// This does not support general channel-opening fee bumping.
+// LDK Node selects the fee rate; callers cannot set it.
+message BumpChannelFundingFeeRequest {
+  // The local user channel ID as a decimal u128 string.
+  string user_channel_id = 1;
+
+  // The hex-encoded public key of the channel's peer.
+  string counterparty_node_id = 2;
+}
+
+// The pending splice fee bump was initiated. Confirmation is asynchronous.
+// On failure, a gRPC error status is returned, including when no splice is pending.
+message BumpChannelFundingFeeResponse {}
+
+// Update the config for a previously opened channel.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/struct.Node.html#method.update_channel_config
+message UpdateChannelConfigRequest {
+
+  // The local `user_channel_id` of this channel.
+  string user_channel_id = 1;
+
+  // The hex-encoded public key of the counterparty node to update channel config with.
+  string counterparty_node_id = 2;
+
+  // The updated channel configuration settings for a channel.
+  types.ChannelConfig channel_config = 3;
+}
+
+// The response for the `UpdateChannelConfig` RPC. On failure, a gRPC error status is returned.
+message UpdateChannelConfigResponse {
+}
+
+// Closes the channel specified by given request.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/struct.Node.html#method.close_channel
+message CloseChannelRequest {
+
+  // The local `user_channel_id` of this channel.
+  string user_channel_id = 1;
+
+  // The hex-encoded public key of the node to close a channel with.
+  string counterparty_node_id = 2;
+}
+
+// The response for the `CloseChannel` RPC. On failure, a gRPC error status is returned.
+message CloseChannelResponse {}
+
+// Force closes the channel specified by given request.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/struct.Node.html#method.force_close_channel
+message ForceCloseChannelRequest {
+  // The local `user_channel_id` of this channel.
+  string user_channel_id = 1;
+  // The hex-encoded public key of the node to close a channel with.
+  string counterparty_node_id = 2;
+  // The reason for force-closing.
+  optional string force_close_reason = 3;
+}
+
+// The response for the `ForceCloseChannel` RPC. On failure, a gRPC error status is returned.
+message ForceCloseChannelResponse {}
+
+// Returns a list of known channels.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/struct.Node.html#method.list_channels
+message ListChannelsRequest {}
+
+// The response for the `ListChannels` RPC. On failure, a gRPC error status is returned.
+message ListChannelsResponse {
+
+  // List of channels.
+  repeated types.Channel channels = 1;
+}
+
+// Returns payment details for a given payment_id.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/struct.Node.html#method.payment
+message GetPaymentDetailsRequest {
+  // An identifier used to uniquely identify a payment in hex-encoded form.
+  string payment_id = 1;
+}
+
+// The response for the `GetPaymentDetails` RPC. On failure, a gRPC error status is returned.
+message GetPaymentDetailsResponse {
+  // Represents a payment.
+  // Will be `None` if payment doesn't exist.
+  types.Payment payment = 1;
+}
+
+// Retrieves list of all payments.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/struct.Node.html#method.list_payments
+message ListPaymentsRequest {
+  // `page_token` is an opaque pagination token string.
+  //
+  // To query for the first page, `page_token` must not be specified.
+  //
+  // For subsequent pages, use the value that was returned as `next_page_token` in the previous
+  // page's response.
+  optional string page_token = 1;
+}
+
+// The response for the `ListPayments` RPC. On failure, a gRPC error status is returned.
+message ListPaymentsResponse {
+  // List of payments.
+  repeated types.Payment payments = 1;
+
+  // `next_page_token` is an opaque pagination token string used to retrieve the next page of
+  // results.
+  // Use this value to query for next-page of paginated operation, by specifying
+  // this value as the `page_token` in the next request.
+  //
+  // If `next_page_token` is `None`, then the "last page" of results has been processed and
+  // there is no more data to be retrieved.
+  //
+  // If `next_page_token` is not `None`, it does not necessarily mean that there is more data in the
+  // result set. The only way to know when you have reached the end of the result set is when
+  // `next_page_token` is `None`.
+  //
+  // **Caution**: Clients must not assume a specific number of records to be present in a page for
+  // paginated response.
+  optional string next_page_token = 2;
+}
+
+// Get a stored forwarded payment by its ID.
+message GetForwardedPaymentDetailsRequest {
+  // The 32-byte identifier in hex-encoded form.
+  string forwarded_payment_id = 1;
+}
+
+message GetForwardedPaymentDetailsResponse {
+  // Unset if no stored record exists for this identifier.
+  types.ForwardedPayment payment = 1;
+}
+
+// Get the configured forwarding history tracking mode.
+message GetForwardedPaymentTrackingModeRequest {
+}
+
+message GetForwardedPaymentTrackingModeResponse {
+  // The configured tracking mode.
+  types.ForwardedPaymentTrackingMode mode = 1;
+}
+
+// Get forwarding statistics for a channel.
+message GetChannelForwardingStatsRequest {
+  // The 32-byte identifier in hex-encoded form.
+  string channel_id = 1;
+}
+
+message GetChannelForwardingStatsResponse {
+  // Unset if no stored record exists for this identifier.
+  types.ChannelForwardingStats stats = 1;
+}
+
+// List channel forwarding statistics (paginated).
+message ListChannelForwardingStatsRequest {
+  // Opaque token returned by the previous page. Omit for the first page.
+  optional string page_token = 1;
+}
+
+message ListChannelForwardingStatsResponse {
+  // A page of statistics.
+  repeated types.ChannelForwardingStats stats = 1;
+  // Token for the next page. Unset when there are no more results.
+  optional string next_page_token = 2;
+}
+
+// List channel-pair forwarding statistics (paginated).
+message ListChannelPairForwardingStatsRequest {
+  // Opaque token returned by the previous page. Omit for the first page.
+  optional string page_token = 1;
+}
+
+message ListChannelPairForwardingStatsResponse {
+  // A page of statistics.
+  repeated types.ChannelPairForwardingStats stats = 1;
+  // Token for the next page. Unset when there are no more results.
+  optional string next_page_token = 2;
+}
+
+// Retrieves a paginated list of forwarded payments from LDK Node's detailed history.
+// LDK Node retains records for the current and previous one-hour buckets, then aggregates them
+// into hourly channel-pair statistics and removes the individual records.
+// Only forwards with one incoming HTLC, one outgoing HTLC, and a known fee are recorded.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/payment/struct.ForwardingAnalytics.html#method.list_payments
+message ListForwardedPaymentsRequest {
+  // `page_token` is an opaque pagination token string.
+  //
+  // To query for the first page, `page_token` must not be specified.
+  //
+  // For subsequent pages, use the value that was returned as `next_page_token` in the previous
+  // page's response.
+  optional string page_token = 1;
+}
+
+// The response for the `ListForwardedPayments` RPC. On failure, a gRPC error status is returned.
+message ListForwardedPaymentsResponse {
+  // List of forwarded payments.
+  repeated types.ForwardedPayment forwarded_payments = 1;
+
+  // `next_page_token` is an opaque pagination token string used to retrieve the next page of
+  // results.
+  // Use this value to query for next-page of paginated operation, by specifying
+  // this value as the `page_token` in the next request.
+  //
+  // If `next_page_token` is `None`, then the "last page" of results has been processed and
+  // there is no more data to be retrieved.
+  //
+  // If `next_page_token` is not `None`, it does not necessarily mean that there is more data in the
+  // result set. The only way to know when you have reached the end of the result set is when
+  // `next_page_token` is `None`.
+  //
+  // **Caution**: Clients must not assume a specific number of records to be present in a page for
+  // paginated response.
+  optional string next_page_token = 2;
+}
+
+// Sign a message with the node's secret key.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/struct.Node.html#method.sign_message
+message SignMessageRequest {
+  // The message to sign, as raw bytes.
+  bytes message = 1;
+}
+
+// The response for the `SignMessage` RPC. On failure, a gRPC error status is returned.
+message SignMessageResponse {
+  // The signature of the message, as a zbase32-encoded string.
+  string signature = 1;
+}
+
+// Verify a signature against a message and public key.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/struct.Node.html#method.verify_signature
+message VerifySignatureRequest {
+  // The message that was signed, as raw bytes.
+  bytes message = 1;
+
+  // The signature to verify, as a zbase32-encoded string.
+  string signature = 2;
+
+  // The hex-encoded public key of the signer.
+  string public_key = 3;
+}
+
+// The response for the `VerifySignature` RPC. On failure, a gRPC error status is returned.
+message VerifySignatureResponse {
+  // Whether the signature is valid.
+  bool valid = 1;
+}
+
+// Export the pathfinding scores used by the router.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/struct.Node.html#method.export_pathfinding_scores
+message ExportPathfindingScoresRequest {}
+
+// The response for the `ExportPathfindingScores` RPC. On failure, a gRPC error status is returned.
+message ExportPathfindingScoresResponse {
+  // The serialized pathfinding scores data.
+  bytes scores = 1;
+}
+
+// Retrieves an overview of all known balances.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/struct.Node.html#method.list_balances
+message GetBalancesRequest {}
+
+// The response for the `GetBalances` RPC. On failure, a gRPC error status is returned.
+message GetBalancesResponse {
+  // The total balance of our on-chain wallet.
+  uint64 total_onchain_balance_sats = 1;
+
+  // The currently spendable balance of our on-chain wallet.
+  //
+  // This includes any sufficiently confirmed funds, minus `total_anchor_channels_reserve_sats`.
+  uint64 spendable_onchain_balance_sats = 2;
+
+  // The share of our total balance that we retain as an emergency reserve to (hopefully) be
+  // able to spend the Anchor outputs when one of our channels is closed.
+  uint64 total_anchor_channels_reserve_sats = 3;
+
+  // The total balance that we would be able to claim across all our Lightning channels.
+  //
+  // Note this excludes balances that we are unsure if we are able to claim (e.g., as we are
+  // waiting for a preimage or for a timeout to expire). These balances will however be included
+  // as `MaybePreimageClaimableHTLC` and `MaybeTimeoutClaimableHTLC` in `lightning_balances`.
+  uint64 total_lightning_balance_sats = 4;
+
+  // A detailed list of all known Lightning balances that would be claimable on channel closure.
+  //
+  // Note that less than the listed amounts are spendable over lightning as further reserve
+  // restrictions apply. Please refer to `Channel::outbound_capacity_msat` and
+  // Channel::next_outbound_htlc_limit_msat as returned by `ListChannels`
+  // for a better approximation of the spendable amounts.
+  repeated types.LightningBalance lightning_balances = 5;
+
+  // A detailed list of balances currently being swept from the Lightning to the on-chain
+  // wallet.
+  //
+  // These are balances resulting from channel closures that may have been encumbered by a
+  // delay, but are now being claimed and useable once sufficiently confirmed on-chain.
+  //
+  // Note that, depending on the sync status of the wallets, swept balances listed here might or
+  // might not already be accounted for in `total_onchain_balance_sats`.
+  repeated types.PendingSweepBalance pending_balances_from_channel_closures = 6;
+}
+
+// Connect to a peer on the Lightning Network.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/struct.Node.html#method.connect
+message ConnectPeerRequest {
+  // The hex-encoded public key of the node to connect to.
+  string node_pubkey = 1;
+
+  // An address which can be used to connect to a remote peer.
+  // It can be of type IPv4:port, IPv6:port, OnionV3:port or hostname:port
+  // captaind: can't dial OnionV3 addresses.
+  string address = 2;
+
+  // Whether to persist the peer connection, i.e., whether the peer will be re-connected on
+  // restart.
+  bool persist = 3;
+}
+
+// The response for the `ConnectPeer` RPC. On failure, a gRPC error status is returned.
+message ConnectPeerResponse {}
+
+// Disconnect from a peer and remove it from the peer store.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/struct.Node.html#method.disconnect
+message DisconnectPeerRequest {
+  // The hex-encoded public key of the node to disconnect from.
+  string node_pubkey = 1;
+}
+
+// The response for the `DisconnectPeer` RPC. On failure, a gRPC error status is returned.
+message DisconnectPeerResponse {}
+
+// Returns a list of peers.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/struct.Node.html#method.list_peers
+message ListPeersRequest {}
+
+// The response for the `ListPeers` RPC. On failure, a gRPC error status is returned.
+message ListPeersResponse {
+
+  // List of peers.
+  repeated types.Peer peers = 1;
+}
+
+// Returns a list of all known short channel IDs in the network graph.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/graph/struct.NetworkGraph.html#method.list_channels
+message GraphListChannelsRequest {}
+
+// The response for the `GraphListChannels` RPC. On failure, a gRPC error status is returned.
+message GraphListChannelsResponse {
+  // List of short channel IDs known to the network graph.
+  repeated uint64 short_channel_ids = 1;
+}
+
+// Returns information on a channel with the given short channel ID from the network graph.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/graph/struct.NetworkGraph.html#method.channel
+message GraphGetChannelRequest {
+  // The short channel ID to look up.
+  uint64 short_channel_id = 1;
+}
+
+// The response for the `GraphGetChannel` RPC. On failure, a gRPC error status is returned.
+message GraphGetChannelResponse {
+  // The channel information.
+  types.GraphChannel channel = 1;
+}
+
+// Returns a list of all known node IDs in the network graph.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/graph/struct.NetworkGraph.html#method.list_nodes
+message GraphListNodesRequest {}
+
+// The response for the `GraphListNodes` RPC. On failure, a gRPC error status is returned.
+message GraphListNodesResponse {
+  // List of hex-encoded node IDs known to the network graph.
+  repeated string node_ids = 1;
+}
+
+// Send a payment given a BIP 21 URI.
+// captaind doesn't resolve BIP 353 names, and tries the next method only when
+// the offer or invoice is missing or doesn't parse. A failed payment returns
+// its error and is not retried with the next method.
+//
+// This method parses the provided URI string and attempts to send the payment. If the URI
+// has an offer and/or invoice, it will pay the offer first, else the invoice, else the
+// on-chain address.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/payment/struct.UnifiedPayment.html#method.send
+message UnifiedSendRequest {
+
+  // A BIP 21 URI to pay.
+  string uri = 1;
+
+  // The amount in millisatoshis to send. Required for "zero-amount" or variable-amount URIs.
+  optional uint64 amount_msat = 2;
+
+  // Configuration options for payment routing and pathfinding.
+  optional types.RouteParametersConfig route_parameters = 3;
+}
+
+// The response for the `UnifiedSend` RPC. On failure, a gRPC error status is returned.
+message UnifiedSendResponse {
+
+  oneof payment_result {
+
+    // An on-chain payment was made. Contains the transaction ID.
+    string txid = 1;
+
+    // A BOLT11 payment was made. Contains the payment ID in hex-encoded form.
+    string bolt11_payment_id = 2;
+
+    // A BOLT12 payment was made. Contains the payment ID in hex-encoded form.
+    string bolt12_payment_id = 3;
+  }
+}
+
+// Returns information on a node with the given ID from the network graph.
+// See more: https://docs.rs/ldk-node/latest/ldk_node/graph/struct.NetworkGraph.html#method.node
+message GraphGetNodeRequest {
+  // The hex-encoded node ID to look up.
+  string node_id = 1;
+}
+
+// The response for the `GraphGetNode` RPC. On failure, a gRPC error status is returned.
+message GraphGetNodeResponse {
+  // The node information.
+  types.GraphNode node = 1;
+}
+
+// Decode a BOLT11 invoice and return its parsed fields.
+// This does not require a running node — it only parses the invoice string.
+message DecodeInvoiceRequest {
+  // The BOLT11 invoice string to decode.
+  string invoice = 1;
+}
+
+// The response for the `DecodeInvoice` RPC. On failure, a gRPC error status is returned.
+message DecodeInvoiceResponse {
+  // The hex-encoded public key of the destination node.
+  string destination = 1;
+
+  // The hex-encoded 32-byte payment hash.
+  string payment_hash = 2;
+
+  // The amount in millisatoshis, if specified in the invoice.
+  optional uint64 amount_msat = 3;
+
+  // The creation timestamp in seconds since the UNIX epoch.
+  uint64 timestamp = 4;
+
+  // The invoice expiry time in seconds.
+  uint64 expiry = 5;
+
+  // The invoice description, if a direct description was provided.
+  optional string description = 6;
+
+  // The hex-encoded SHA-256 hash of the description, if a description hash was used.
+  optional string description_hash = 14;
+
+  // The fallback on-chain address, if any.
+  optional string fallback_address = 7;
+
+  // The minimum final CLTV expiry delta.
+  uint64 min_final_cltv_expiry_delta = 8;
+
+  // The hex-encoded 32-byte payment secret.
+  string payment_secret = 9;
+
+  // Route hints for finding a path to the payee.
+  repeated types.Bolt11RouteHint route_hints = 10;
+
+  // Features advertised in the invoice, keyed by the signaled BOLT feature bit.
+  map<uint32, types.Feature> features = 11;
+
+  // The currency or network (e.g., "bitcoin", "testnet", "signet", "regtest").
+  string currency = 12;
+
+  // The payment metadata, hex-encoded. Only present if the invoice includes payment metadata.
+  optional string payment_metadata = 13;
+
+  // Whether the invoice has expired.
+  bool is_expired = 15;
+}
+
+// Decode a BOLT12 offer and return its parsed fields.
+// This does not require a running node — it only parses the offer string.
+message DecodeOfferRequest {
+  // The BOLT12 offer string to decode.
+  string offer = 1;
+}
+
+// The response for the `DecodeOffer` RPC. On failure, a gRPC error status is returned.
+message DecodeOfferResponse {
+  // The hex-encoded offer ID.
+  string offer_id = 1;
+
+  // The description of the offer, if any.
+  optional string description = 2;
+
+  // The issuer of the offer, if any.
+  optional string issuer = 3;
+
+  // The amount, if specified.
+  types.OfferAmount amount = 4;
+
+  // The hex-encoded public key used by the issuer to sign invoices, if any.
+  optional string issuer_signing_pubkey = 5;
+
+  // The absolute expiry time in seconds since the UNIX epoch, if any.
+  optional uint64 absolute_expiry = 6;
+
+  // The supported quantity of items.
+  types.OfferQuantity quantity = 7;
+
+  // Blinded paths to the offer recipient.
+  repeated types.BlindedPath paths = 8;
+
+  // Features advertised in the offer, keyed by the signaled BOLT feature bit.
+  map<uint32, types.Feature> features = 9;
+
+  // Supported blockchain networks (e.g., "bitcoin", "testnet", "signet", "regtest").
+  repeated string chains = 10;
+
+  // The metadata, hex-encoded, if any.
+  optional string metadata = 11;
+
+  // Whether the offer has expired.
+  bool is_expired = 12;
+}
+
+// Subscribe to a best-effort stream of new server events.
+//
+// Events are not persisted for subscribers or replayed after reconnecting, and the server does not
+// wait for client acknowledgement. Slow or disconnected subscribers may miss events. Reconcile
+// recoverable state with the listing and detail APIs after reconnecting. Some event fields,
+// including inputs required for payer proofs, cannot be recovered through these APIs.
+//
+// If a PaymentClaimable event is missed and the payment is not otherwise claimed or failed, LDK
+// Node automatically fails the HTLC backward at its claim_deadline.
+message SubscribeEventsRequest {}
+
+// Macaroon details, without the token or root key.
+message MacaroonInfo {
+  // The hex ID used to revoke this macaroon.
+  string id = 1;
+
+  // The name chosen when this macaroon was created.
+  string name = 2;
+
+  // Granted permissions. GetPermissions returns those the caller can use.
+  repeated string permissions = 3;
+
+  // Restrictions that must all pass.
+  repeated string caveats = 4;
+}
+
+// Create a macaroon with chosen permissions.
+message CreateMacaroonRequest {
+  // A unique name for the macaroon.
+  string name = 1;
+
+  // The permissions to grant. Use "admin" by itself for unrestricted access.
+  repeated string permissions = 2;
+}
+
+// The new macaroon details and its private hex-encoded v2 token.
+message CreateMacaroonResponse {
+  MacaroonInfo macaroon = 1;
+  string token = 2;
+}
+
+// List macaroons created by the server, without secrets.
+message ListMacaroonsRequest {}
+
+message ListMacaroonsResponse {
+  repeated MacaroonInfo macaroons = 1;
+}
+
+// Revoke a macaroon by ID.
+message RevokeMacaroonRequest {
+  string id = 1;
+}
+
+message RevokeMacaroonResponse {}
+
+// Show the calling macaroon's ID, name, permissions, and caveats.
+message GetPermissionsRequest {}
+
+message GetPermissionsResponse {
+  MacaroonInfo macaroon = 1;
+}
+
+// captaind's, not ldk-server's.
+message ListClosedChannelsRequest {
+  // The `next_page_token` of the previous page. Unset for the first page.
+  optional string page_token = 1;
+}
+
+message ListClosedChannelsResponse {
+  repeated ClosedChannel channels = 1;
+  // Unset on the last page.
+  optional string next_page_token = 2;
+}
+
+message ClosedChannel {
+  string channel_id = 1;
+  string user_channel_id = 2;
+  // As `<block>x<tx>x<output>`. Unset if the funding never confirmed.
+  optional string short_channel_id = 3;
+  optional string counterparty_node_id = 4;
+  // As `<txid>:<vout>`.
+  optional string funding_txo = 5;
+  optional uint64 channel_capacity_sats = 6;
+  // Our balance when the channel closed, before on-chain fees.
+  optional uint64 last_local_balance_msat = 7;
+  // Without details: they are in its message.
+  events.ChannelStateChangeReason reason = 8;
+  events.ChannelClosureInitiator closure_initiator = 9;
+  // In seconds since the Unix epoch.
+  uint64 closed_at_timestamp = 10;
+  // The transaction that spent the funding, once confirmed.
+  optional string closing_txid = 11;
+  optional uint32 closing_block_height = 12;
+}
+
+// captaind's, not ldk-server's: a kind of the node's records, to pull with
+// the listing RPC named.
+enum ChangeKind {
+  // ListPayments: payments, invoices and Lightning wallet transactions, and
+  // ListFailedHtlcs of type RECEIVE.
+  PAYMENTS = 0;
+  // ListForwardedPayments, and ListFailedHtlcs of the other types.
+  FORWARDS = 1;
+  // ListClosedChannels.
+  CLOSED_CHANNELS = 2;
+  // ListChannels.
+  CHANNELS = 3;
+  // GetBalances.
+  BALANCES = 4;
+  // ListPeers.
+  PEERS = 5;
+}
+
+// captaind's. Each message replaces the kinds subscribed to.
+message SubscribeChangesRequest {
+  // Every kind if empty.
+  repeated ChangeKind kinds = 1;
+}
+
+// A subscribed kind changed since the last message. Messages may be merged
+// or lost, so after reconnecting pull every kind.
+message SubscribeChangesResponse {
+  ChangeKind kind = 1;
+}
+
+// captaind's.
+message ListFailedHtlcsRequest {
+  // The `next_page_token` of the previous page. Unset for the first page.
+  optional string page_token = 1;
+  // Only these types; every type if empty.
+  repeated FailedHtlc.FailureType failure_types = 2;
+}
+
+message ListFailedHtlcsResponse {
+  // Newest first.
+  repeated FailedHtlc htlcs = 1;
+  // Unset on the last page.
+  optional string next_page_token = 2;
+}
+
+// An HTLC the node failed back, from LDK's HTLCHandlingFailed. LDK gives no
+// amounts or HTLC ids, and may report one twice after a crash.
+message FailedHtlc {
+  enum FailureType {
+    // The next hop failed it, or we could not forward to it.
+    FORWARD = 0;
+    // No channel with the requested short channel id.
+    UNKNOWN_NEXT_HOP = 1;
+    // The onion for the requested channel was invalid.
+    INVALID_FORWARD = 2;
+    // The onion could not be decoded.
+    INVALID_ONION = 3;
+    // For a payment hash of ours: unknown, a wrong amount or expiry, or a
+    // part of a payment that failed.
+    RECEIVE = 4;
+  }
+  uint64 id = 1;
+  FailureType failure_type = 2;
+  string prev_channel_id = 3;
+  // As `<block>x<tx>x<output>`.
+  optional string prev_short_channel_id = 4;
+  optional string prev_node_id = 5;
+  // Set for FORWARD.
+  optional string next_channel_id = 6;
+  optional string next_short_channel_id = 7;
+  optional string next_node_id = 8;
+  // Set for UNKNOWN_NEXT_HOP and INVALID_FORWARD.
+  optional string requested_short_channel_id = 9;
+  // Set for RECEIVE.
+  optional string payment_hash = 10;
+  // "Downstream" if the next hop failed it, else LDK's LocalHTLCFailureReason.
+  optional string reason = 11;
+  // In seconds since the Unix epoch.
+  uint64 failed_at_timestamp = 12;
+  // Of a RECEIVE part the node held before it failed: LDK's id of the HTLC
+  // on `prev_channel_id`, and its amount.
+  optional uint64 htlc_id = 13;
+  optional uint64 amount_msat = 14;
+}
+
+// captaind's.
+message SubscribeProbesRequest {}
+
+// A probe the node sent, as it ended. Probes are not stored.
+message Probe {
+  string payment_id = 1;
+  string payment_hash = 2;
+  // What the probe would deliver to its last hop.
+  uint64 amount_msat = 3;
+  uint64 fee_msat = 4;
+  repeated ProbeHop hops = 5;
+  bool succeeded = 6;
+  // The channel that failed it, as `<block>x<tx>x<output>`, if known.
+  optional string failed_short_channel_id = 7;
+  // The hop of that channel in `hops`, if it is one.
+  optional uint32 failed_hop_index = 8;
+}
+
+message ProbeHop {
+  string node_id = 1;
+  // As `<block>x<tx>x<output>`.
+  string short_channel_id = 2;
+  uint64 fee_msat = 3;
+  uint32 cltv_expiry_delta = 4;
+}
+
+// captaind's.
+message SubscribePeerEventsRequest {}
+
+// A peer connecting or disconnecting. Peer events are not stored.
+message PeerEvent {
+  enum Kind {
+    CONNECTED = 0;
+    DISCONNECTED = 1;
+  }
+  string node_id = 1;
+  Kind kind = 2;
+  // Whether the peer made the connection. Set for CONNECTED.
+  optional bool inbound = 3;
+  // The peer's address, if known. Set for CONNECTED.
+  optional string address = 4;
+  // In seconds since the Unix epoch.
+  uint64 timestamp = 5;
+}
+
+// captaind's.
+message SubscribeGraphRequest {
+  // Send every node and channel first, then `snapshot_done`.
+  bool snapshot = 1;
+}
+
+// captaind's: a node or channel of the network graph that changed, or the
+// end of the snapshot. Changes are found every 30 s.
+message GraphUpdate {
+  oneof update {
+    GraphNodeEntry node = 1;
+    GraphChannelEntry channel = 2;
+    // A node no longer in the graph.
+    string node_removed = 3;
+    // A channel no longer in the graph: closed or pruned.
+    uint64 channel_removed = 4;
+    // The snapshot was sent; changes follow.
+    bool snapshot_done = 5;
+  }
+}
+
+message GraphNodeEntry {
+  string node_id = 1;
+  types.GraphNode node = 2;
+}
+
+message GraphChannelEntry {
+  uint64 short_channel_id = 1;
+  types.GraphChannel channel = 2;
+}
+
+service LightningNode {
+  // Retrieve the latest node info.
+  rpc GetNodeInfo(GetNodeInfoRequest) returns (GetNodeInfoResponse);
+  // Retrieve an overview of all known balances.
+  rpc GetBalances(GetBalancesRequest) returns (GetBalancesResponse);
+  // Retrieve a new on-chain funding address.
+  rpc OnchainReceive(OnchainReceiveRequest) returns (OnchainReceiveResponse);
+  // Send an on-chain payment to the given address.
+  rpc OnchainSend(OnchainSendRequest) returns (OnchainSendResponse);
+  // Replace an unconfirmed outbound on-chain payment using RBF.
+  rpc OnchainBumpFee(OnchainBumpFeeRequest) returns (OnchainBumpFeeResponse);
+  // Return a BOLT11 payable invoice.
+  rpc Bolt11Receive(Bolt11ReceiveRequest) returns (Bolt11ReceiveResponse);
+  // Return a BOLT11 payable invoice for a given payment hash.
+  rpc Bolt11ReceiveForHash(Bolt11ReceiveForHashRequest) returns (Bolt11ReceiveForHashResponse);
+  // Manually claim a payment for a given payment ID.
+  rpc Bolt11ClaimForId(Bolt11ClaimForIdRequest) returns (Bolt11ClaimForIdResponse);
+  // Manually fail a payment for a given payment ID.
+  rpc Bolt11FailForId(Bolt11FailForIdRequest) returns (Bolt11FailForIdResponse);
+  // Return a BOLT11 invoice for receiving via a JIT channel.
+  rpc Bolt11ReceiveViaJitChannel(Bolt11ReceiveViaJitChannelRequest) returns (Bolt11ReceiveViaJitChannelResponse);
+  // Return a variable-amount BOLT11 invoice for receiving via a JIT channel.
+  rpc Bolt11ReceiveVariableAmountViaJitChannel(Bolt11ReceiveVariableAmountViaJitChannelRequest) returns (Bolt11ReceiveVariableAmountViaJitChannelResponse);
+  // Return a BOLT11 invoice for a given payment hash, received via a JIT channel.
+  rpc Bolt11ReceiveViaJitChannelForHash(Bolt11ReceiveViaJitChannelForHashRequest) returns (Bolt11ReceiveViaJitChannelForHashResponse);
+  // Return a variable-amount BOLT11 invoice for a given payment hash, received via a JIT channel.
+  rpc Bolt11ReceiveVariableAmountViaJitChannelForHash(Bolt11ReceiveVariableAmountViaJitChannelForHashRequest) returns (Bolt11ReceiveVariableAmountViaJitChannelForHashResponse);
+  // Send a payment for a BOLT11 invoice.
+  rpc Bolt11Send(Bolt11SendRequest) returns (Bolt11SendResponse);
+  // Send temporary preflight HTLC probes for a BOLT11 invoice, training the scorer.
+  rpc Bolt11SendProbes(Bolt11SendProbesRequest) returns (Bolt11SendProbesResponse);
+  // Send part of the amount for a fixed-amount BOLT11 invoice.
+  // Other nodes must send partial payments for the same invoice until the combined amount equals the invoice amount.
+  rpc Bolt11SendUnderpaying(Bolt11SendUnderpayingRequest) returns (Bolt11SendUnderpayingResponse);
+  // Return a BOLT12 offer.
+  rpc Bolt12Receive(Bolt12ReceiveRequest) returns (Bolt12ReceiveResponse);
+  // Send a payment for a BOLT12 offer.
+  rpc Bolt12Send(Bolt12SendRequest) returns (Bolt12SendResponse);
+  // Return a BOLT12 refund that this node will pay.
+  rpc Bolt12SendRefund(Bolt12SendRefundRequest) returns (Bolt12SendRefundResponse);
+  // Request an incoming payment for a BOLT12 refund.
+  rpc Bolt12ReceiveRefund(Bolt12ReceiveRefundRequest) returns (Bolt12ReceiveRefundResponse);
+  // Create a BOLT 12 payer proof for a payment this node made.
+  rpc Bolt12CreatePayerProof(Bolt12CreatePayerProofRequest) returns (Bolt12CreatePayerProofResponse);
+  // Send a spontaneous payment (keysend).
+  rpc SpontaneousSend(SpontaneousSendRequest) returns (SpontaneousSendResponse);
+  // Send temporary preflight HTLC probes for a spontaneous payment, training the scorer.
+  rpc SpontaneousSendProbes(SpontaneousSendProbesRequest) returns (SpontaneousSendProbesResponse);
+  // Create a new outbound channel.
+  rpc OpenChannel(OpenChannelRequest) returns (OpenChannelResponse);
+  // Splice funds into a channel.
+  rpc SpliceIn(SpliceInRequest) returns (SpliceInResponse);
+  // Splice funds out of a channel.
+  rpc SpliceOut(SpliceOutRequest) returns (SpliceOutResponse);
+  // Bump the fee of a pending splice.
+  // Channel-open funding transactions and caller-selected fee rates are not supported.
+  rpc BumpChannelFundingFee(BumpChannelFundingFeeRequest) returns (BumpChannelFundingFeeResponse);
+  // Update the config for a channel.
+  rpc UpdateChannelConfig(UpdateChannelConfigRequest) returns (UpdateChannelConfigResponse);
+  // Close a channel cooperatively.
+  rpc CloseChannel(CloseChannelRequest) returns (CloseChannelResponse);
+  // Force close a channel.
+  rpc ForceCloseChannel(ForceCloseChannelRequest) returns (ForceCloseChannelResponse);
+  // List known channels.
+  rpc ListChannels(ListChannelsRequest) returns (ListChannelsResponse);
+  // Get payment details by payment ID.
+  rpc GetPaymentDetails(GetPaymentDetailsRequest) returns (GetPaymentDetailsResponse);
+  // List all payments.
+  rpc ListPayments(ListPaymentsRequest) returns (ListPaymentsResponse);
+  // Get a stored forwarded payment by its ID.
+  rpc GetForwardedPaymentDetails(GetForwardedPaymentDetailsRequest) returns (GetForwardedPaymentDetailsResponse);
+
+  // Get the configured forwarding history tracking mode.
+  rpc GetForwardedPaymentTrackingMode(GetForwardedPaymentTrackingModeRequest) returns (GetForwardedPaymentTrackingModeResponse);
+
+  // Get forwarding statistics for a channel.
+  rpc GetChannelForwardingStats(GetChannelForwardingStatsRequest) returns (GetChannelForwardingStatsResponse);
+
+  // List channel forwarding statistics (paginated).
+  rpc ListChannelForwardingStats(ListChannelForwardingStatsRequest) returns (ListChannelForwardingStatsResponse);
+
+  // List channel-pair forwarding statistics (paginated).
+  rpc ListChannelPairForwardingStats(ListChannelPairForwardingStatsRequest) returns (ListChannelPairForwardingStatsResponse);
+
+  // List forwarded payments.
+  rpc ListForwardedPayments(ListForwardedPaymentsRequest) returns (ListForwardedPaymentsResponse);
+  // Connect to a peer.
+  rpc ConnectPeer(ConnectPeerRequest) returns (ConnectPeerResponse);
+  // Disconnect from a peer.
+  rpc DisconnectPeer(DisconnectPeerRequest) returns (DisconnectPeerResponse);
+  // List peers.
+  rpc ListPeers(ListPeersRequest) returns (ListPeersResponse);
+  // Sign a message with the node's secret key.
+  rpc SignMessage(SignMessageRequest) returns (SignMessageResponse);
+  // Verify a signature against a message and public key.
+  rpc VerifySignature(VerifySignatureRequest) returns (VerifySignatureResponse);
+  // Export the pathfinding scores used by the router.
+  rpc ExportPathfindingScores(ExportPathfindingScoresRequest) returns (ExportPathfindingScoresResponse);
+  // Send a payment given a BIP 21 URI.
+  rpc UnifiedSend(UnifiedSendRequest) returns (UnifiedSendResponse);
+  // Decode a BOLT11 invoice and return its parsed fields.
+  rpc DecodeInvoice(DecodeInvoiceRequest) returns (DecodeInvoiceResponse);
+  // Decode a BOLT12 offer and return its parsed fields.
+  rpc DecodeOffer(DecodeOfferRequest) returns (DecodeOfferResponse);
+  // List all known short channel IDs in the network graph.
+  rpc GraphListChannels(GraphListChannelsRequest) returns (GraphListChannelsResponse);
+  // Get channel info from the network graph by short channel ID.
+  rpc GraphGetChannel(GraphGetChannelRequest) returns (GraphGetChannelResponse);
+  // List all known node IDs in the network graph.
+  rpc GraphListNodes(GraphListNodesRequest) returns (GraphListNodesResponse);
+  // Get node info from the network graph by node ID.
+  rpc GraphGetNode(GraphGetNodeRequest) returns (GraphGetNodeResponse);
+  // Subscribe to a stream of server events.
+  rpc SubscribeEvents(SubscribeEventsRequest) returns (stream events.EventEnvelope);
+  // Create a macaroon. Requires macaroons:manage or admin permission.
+  rpc CreateMacaroon(CreateMacaroonRequest) returns (CreateMacaroonResponse);
+  // List macaroons. Requires macaroons:manage or admin permission.
+  rpc ListMacaroons(ListMacaroonsRequest) returns (ListMacaroonsResponse);
+  // Revoke a macaroon. Requires macaroons:manage or admin permission.
+  rpc RevokeMacaroon(RevokeMacaroonRequest) returns (RevokeMacaroonResponse);
+  // Show permissions for the calling macaroon.
+  rpc GetPermissions(GetPermissionsRequest) returns (GetPermissionsResponse);
+
+  // captaind's, not ldk-server's: the node's closed channels, newest first.
+  rpc ListClosedChannels(ListClosedChannelsRequest) returns (ListClosedChannelsResponse);
+  // captaind's, not ldk-server's: HTLCs the node failed back, newest first.
+  rpc ListFailedHtlcs(ListFailedHtlcsRequest) returns (ListFailedHtlcsResponse);
+  // captaind's, not ldk-server's: which kinds of records changed. Requires
+  // events:read.
+  rpc SubscribeChanges(stream SubscribeChangesRequest) returns (stream SubscribeChangesResponse);
+  // captaind's, not ldk-server's: the probes the node sends, as they end. Best
+  // effort like SubscribeEvents. Requires events:read.
+  rpc SubscribeProbes(SubscribeProbesRequest) returns (stream Probe);
+  // captaind's, not ldk-server's: peers connecting and disconnecting, as they
+  // do. Best effort like SubscribeEvents. Requires events:read.
+  rpc SubscribePeerEvents(SubscribePeerEventsRequest) returns (stream PeerEvent);
+  // captaind's, not ldk-server's: the network graph and its changes. After a
+  // disconnect, subscribe with a snapshot again. Requires graph:read.
+  rpc SubscribeGraph(SubscribeGraphRequest) returns (stream GraphUpdate);
+}

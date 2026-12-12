@@ -1,0 +1,237 @@
+syntax = "proto3";
+import "types.proto";
+package events;
+
+// EventEnvelope wraps different event types in a single message to be used by EventPublisher.
+message EventEnvelope {
+  oneof event {
+    PaymentReceived payment_received = 2;
+    PaymentSuccessful payment_successful = 3;
+    PaymentFailed payment_failed = 4;
+    PaymentForwarded payment_forwarded = 6;
+    PaymentClaimable payment_claimable = 7;
+    ChannelStateChanged channel_state_changed = 8;
+    SpliceNegotiated splice_negotiated = 9;
+    SpliceNegotiationFailed splice_negotiation_failed = 10;
+  }
+}
+
+enum ChannelState {
+  CHANNEL_STATE_UNSPECIFIED = 0;
+  CHANNEL_STATE_PENDING = 1;
+  CHANNEL_STATE_READY = 2;
+  CHANNEL_STATE_OPEN_FAILED = 3;
+  CHANNEL_STATE_CLOSED = 4;
+}
+
+enum ChannelClosureInitiator {
+  CHANNEL_CLOSURE_INITIATOR_UNSPECIFIED = 0;
+  CHANNEL_CLOSURE_INITIATOR_LOCAL = 1;
+  CHANNEL_CLOSURE_INITIATOR_REMOTE = 2;
+  CHANNEL_CLOSURE_INITIATOR_UNKNOWN = 3;
+}
+
+// PaymentFailureReason mirrors LDK's `lightning::events::PaymentFailureReason`,
+// indicating why a sent payment failed.
+enum PaymentFailureReason {
+  PAYMENT_FAILURE_REASON_UNSPECIFIED = 0;
+  // The intended recipient rejected our payment.
+  PAYMENT_FAILURE_REASON_RECIPIENT_REJECTED = 1;
+  // The user chose to abandon this payment by calling `abandon_payment`.
+  PAYMENT_FAILURE_REASON_USER_ABANDONED = 2;
+  // We exhausted all of our retry attempts while trying to send the payment,
+  // or we exhausted the configured retry timeout.
+  PAYMENT_FAILURE_REASON_RETRIES_EXHAUSTED = 3;
+  // Either the BOLT12 invoice was expired by the time we received it or the
+  // payment expired while retrying.
+  PAYMENT_FAILURE_REASON_PAYMENT_EXPIRED = 4;
+  // We failed to find a route while sending or retrying the payment.
+  PAYMENT_FAILURE_REASON_ROUTE_NOT_FOUND = 5;
+  // An unexpected error occurred, generally indicating a problem with the router.
+  PAYMENT_FAILURE_REASON_UNEXPECTED_ERROR = 6;
+  // An invoice was received that required unknown features.
+  PAYMENT_FAILURE_REASON_UNKNOWN_REQUIRED_FEATURES = 7;
+  // A BOLT12 invoice was not received in a reasonable amount of time.
+  PAYMENT_FAILURE_REASON_INVOICE_REQUEST_EXPIRED = 8;
+  // An invoice request for the payment was rejected by the recipient.
+  PAYMENT_FAILURE_REASON_INVOICE_REQUEST_REJECTED = 9;
+  // Failed to create a blinded path back to ourselves.
+  PAYMENT_FAILURE_REASON_BLINDED_PATH_CREATION_FAILED = 10;
+}
+
+enum ChannelStateChangeReasonKind {
+  CHANNEL_STATE_CHANGE_REASON_KIND_UNSPECIFIED = 0;
+  CHANNEL_STATE_CHANGE_REASON_KIND_COUNTERPARTY_FORCE_CLOSED = 1;
+  CHANNEL_STATE_CHANGE_REASON_KIND_HOLDER_FORCE_CLOSED = 2;
+  CHANNEL_STATE_CHANGE_REASON_KIND_LEGACY_COOPERATIVE_CLOSURE = 3;
+  CHANNEL_STATE_CHANGE_REASON_KIND_COUNTERPARTY_INITIATED_COOPERATIVE_CLOSURE = 4;
+  CHANNEL_STATE_CHANGE_REASON_KIND_LOCALLY_INITIATED_COOPERATIVE_CLOSURE = 5;
+  CHANNEL_STATE_CHANGE_REASON_KIND_COMMITMENT_TX_CONFIRMED = 6;
+  CHANNEL_STATE_CHANGE_REASON_KIND_FUNDING_TIMED_OUT = 7;
+  CHANNEL_STATE_CHANGE_REASON_KIND_PROCESSING_ERROR = 8;
+  CHANNEL_STATE_CHANGE_REASON_KIND_DISCONNECTED_PEER = 9;
+  CHANNEL_STATE_CHANGE_REASON_KIND_OUTDATED_CHANNEL_MANAGER = 10;
+  CHANNEL_STATE_CHANGE_REASON_KIND_COUNTERPARTY_COOP_CLOSED_UNFUNDED_CHANNEL = 11;
+  CHANNEL_STATE_CHANGE_REASON_KIND_LOCALLY_COOP_CLOSED_UNFUNDED_CHANNEL = 12;
+  CHANNEL_STATE_CHANGE_REASON_KIND_FUNDING_BATCH_CLOSURE = 13;
+  CHANNEL_STATE_CHANGE_REASON_KIND_HTLCS_TIMED_OUT = 14;
+  CHANNEL_STATE_CHANGE_REASON_KIND_PEER_FEERATE_TOO_LOW = 15;
+}
+
+message CounterpartyForceClosedDetails {
+  string peer_msg = 1;
+}
+
+message HolderForceClosedDetails {
+  optional bool broadcasted_latest_txn = 1;
+  string message = 2;
+}
+
+message ProcessingErrorDetails {
+  string err = 1;
+}
+
+message HtlcsTimedOutDetails {
+  optional string payment_hash = 1;
+}
+
+message PeerFeerateTooLowDetails {
+  uint32 peer_feerate_sat_per_kw = 1;
+  uint32 required_feerate_sat_per_kw = 2;
+}
+
+message ChannelStateChangeReason {
+  ChannelStateChangeReasonKind kind = 1;
+  string message = 2;
+  oneof details {
+    CounterpartyForceClosedDetails counterparty_force_closed = 3;
+    HolderForceClosedDetails holder_force_closed = 4;
+    ProcessingErrorDetails processing_error = 5;
+    HtlcsTimedOutDetails htlcs_timed_out = 6;
+    PeerFeerateTooLowDetails peer_feerate_too_low = 7;
+  }
+}
+
+message ChannelStateChanged {
+  string channel_id = 1;
+  string user_channel_id = 2;
+  optional string counterparty_node_id = 3;
+  ChannelState state = 4;
+  optional string funding_txo = 5;
+  optional ChannelStateChangeReason reason = 6;
+  ChannelClosureInitiator closure_initiator = 7;
+  // The `temporary_channel_id` this channel used to be known by during channel establishment.
+  //
+  // Only set when `state` is `CHANNEL_STATE_PENDING`.
+  optional string former_temporary_channel_id = 8;
+}
+
+// SpliceNegotiated indicates a channel splice has been negotiated and the funding
+// transaction is pending confirmation on-chain.
+message SpliceNegotiated {
+  string channel_id = 1;
+  string user_channel_id = 2;
+  string counterparty_node_id = 3;
+  // The outpoint of the channel's splice funding transaction.
+  string new_funding_txo = 4;
+}
+
+// SpliceNegotiationFailed indicates a channel splice negotiation round has failed.
+message SpliceNegotiationFailed {
+  string channel_id = 1;
+  string user_channel_id = 2;
+  string counterparty_node_id = 3;
+}
+
+// PaymentReceived indicates a payment has been received.
+message PaymentReceived {
+  // The local identifier used to track the payment, in hex-encoded form.
+  string payment_id = 1;
+  // The payment details for the payment in event.
+  types.Payment payment = 2;
+  // Custom TLV records attached to the incoming payment, if any.
+  repeated types.CustomTlvRecord custom_records = 3;
+}
+
+// PaymentSuccessful indicates a sent payment was successful.
+message PaymentSuccessful {
+  // The local identifier used to track the payment, in hex-encoded form.
+  string payment_id = 1;
+  // The payment details for the payment in event.
+  types.Payment payment = 2;
+  // The hex-encoded payment preimage. Needed to build a BOLT 12 payer proof.
+  optional string payment_preimage = 3;
+  // The hex-encoded paid BOLT 12 invoice, when the payment was for a standard BOLT 12 invoice.
+  // Unset for non-BOLT12 payments and for static invoices used in async payments.
+  // captaind always leaves it unset.
+  optional string bolt12_invoice = 4;
+}
+
+// PaymentFailed indicates a sent payment has failed.
+message PaymentFailed {
+  // The local identifier used to track the payment, in hex-encoded form.
+  string payment_id = 1;
+  // The payment details for the payment in event.
+  types.Payment payment = 2;
+  // The reason the payment failed, if known.
+  //
+  // This is only available on the emitted event; `GetPaymentDetails` cannot
+  // recover it as LDK Node does not currently persist the failure reason in
+  // `PaymentDetails`.
+  optional PaymentFailureReason reason = 3;
+}
+
+// PaymentClaimable indicates a payment has arrived and is waiting to be manually claimed or failed.
+// This event is only emitted for payments created via `Bolt11ReceiveForHash`, `Bolt11ReceiveViaJitChannelForHash` or `Bolt11ReceiveVariableAmountViaJitChannelForHash`.
+// Handle every event by its payment ID before `claim_deadline`.
+// The same invoice can produce more than one event. Fail unexpected duplicate or late payments.
+// Delivery through SubscribeEvents is best-effort and is not replayed. If the event is missed and
+// the payment is not otherwise claimed or failed, LDK Node automatically fails the HTLC backward at
+// claim_deadline.
+message PaymentClaimable {
+  // The local identifier used to track the payment, in hex-encoded form.
+  string payment_id = 1;
+  // The payment details for the claimable payment.
+  types.Payment payment = 2;
+  // Custom TLV records attached to the claimable payment, if any.
+  repeated types.CustomTlvRecord custom_records = 3;
+  // The block height by which this payment must be claimed before it is failed back.
+  optional uint32 claim_deadline = 4;
+  // The amount in millisatoshis that is claimable. Validate this against the amount you expect
+  // before calling Bolt11ClaimForId, and pass this value as its claimable_amount_msat.
+  uint64 claimable_amount_msat = 5;
+}
+
+// A payment was forwarded through the node.
+// Events can contain multiple HTLCs and do not always have a stored history record.
+// LDK Node does not supply a history record ID with the event.
+message PaymentForwarded {
+  // The incoming HTLCs. May contain multiple entries for trampoline payments.
+  // Indices do not imply pairwise correspondence with next_htlcs.
+  repeated types.HtlcLocator prev_htlcs = 1;
+
+  // The outgoing HTLCs. May contain multiple entries for trampoline payments.
+  repeated types.HtlcLocator next_htlcs = 2;
+
+  // The total fee earned, in millisatoshis, if known.
+  // An on-chain claim by the next hop rounds its amount down to whole satoshis,
+  // which can increase this fee. In that case claim_from_onchain_tx is true.
+  // If the incoming channel was force-closed, the fee is unknown until the
+  // on-chain transaction fees are known.
+  optional uint64 total_fee_earned_msat = 3;
+
+  // The share of the total fee withheld in addition to the forwarding fee.
+  // Set only for an intercepted HTLC forwarded with less than the expected amount,
+  // if the fee is known. This is included in total_fee_earned_msat; do not add the two.
+  optional uint64 skimmed_fee_msat = 4;
+
+  // Whether the next hop claimed the forwarded HTLC through an on-chain transaction.
+  bool claim_from_onchain_tx = 5;
+
+  // The total outgoing amount after fees, in millisatoshis.
+  uint64 outbound_amount_forwarded_msat = 6;
+
+  // The time the server handles the event, in seconds since the Unix epoch.
+  // This can be later than the stored forwarding time, including after a restart.
+  uint64 observed_at_timestamp = 7;
+}

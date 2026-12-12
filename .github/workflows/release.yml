@@ -82,6 +82,26 @@ jobs:
         docker pull scalingln/cln-client:${{ steps.tagName.outputs.tag }}
         docker buildx imagetools create -t scalingln/cln-client:latest \
               scalingln/cln-client:${{ steps.tagName.outputs.tag }}
+  publish-bark-sidecar-image:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v3
+    - uses: olegtarasov/get-tag@v2.1.4
+      name: Get tag
+      id: tagName
+      with:
+        tagRegex: "v?(.+)" # Optional. Returns specified group text as tag name. Full tag string is returned if regex is not defined.
+        tagRegexGroup: 1 # Optional. Default is 1.
+    - name: Log in to Docker Hub
+      uses: docker/login-action@v2
+      with:
+        username: ${{ secrets.DOCKERHUB_USERNAME }}
+        password: ${{ secrets.DOCKERHUB_TOKEN }}
+    - name: Docker tag and push latest
+      run: |
+        docker pull scalingln/bark-client:${{ steps.tagName.outputs.tag }}
+        docker buildx imagetools create -t scalingln/bark-client:latest \
+              scalingln/bark-client:${{ steps.tagName.outputs.tag }}
   lnd-sidecar-image:
     runs-on: ubuntu-latest
     steps:
