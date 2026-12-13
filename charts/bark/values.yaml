@@ -3,6 +3,7 @@ fullnameOverride: ""
 
 # captaind, the Ark server of bark. Its Lightning node runs on LDK and serves ldk-server's gRPC API, which needs a
 # captaind build with the Lightning gRPC.
+# captaind requires bitcoind to run with txindex=1: set additionalArgs: ["txindex=1"] on the bitcoind release.
 image:
   repository: secondark/captaind
   tag: latest

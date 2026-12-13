@@ -5,6 +5,8 @@ releases:
     namespace: sl
     chart: ../../charts/bitcoind
     values:
+      - additionalArgs:
+          - "txindex=1" # captaind requires it
       - clientImage:
           repository: bitcoind-client # locally built image
           pullPolicy: IfNotPresent
